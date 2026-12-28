@@ -10,6 +10,14 @@ import {
 
 chrome.runtime.onMessage.addListener(handleRuntimeMessage);
 
+// Redirect obvious PDF links before Chrome can paint its viewer (or a white
+// error response). Keep the header and commit listeners for other entry paths.
+chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+  if (details.frameId === 0 && /\.pdf$/i.test(new URL(details.url).pathname)) {
+    redirectToViewer(details.tabId, details.url);
+  }
+}, { url: [{ schemes: ["http", "https"] }] });
+
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {
     if (details.type !== "main_frame") {
@@ -33,7 +41,8 @@ chrome.webNavigation.onCommitted.addListener((details) => {
     return;
   }
 
-  if (!details.url || isExtensionViewerUrl(details.url)) {
+  if (isExtensionViewerUrl(details.url)) {
+    clearTabState(details.tabId);
     return;
   }
 

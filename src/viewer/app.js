@@ -1,159 +1,68 @@
+import { AnnotationEditorType } from "../../vendor/pdfjs/build/pdf.min.mjs";
 import {
-  frameNode,
-  loadingNode,
-  originalNode,
-  pdfUrl,
-  statusNode,
-  strengthNode,
-  toggleNode,
-} from "./dom.js";
-import { analyzePdfTheme } from "./pdf-analysis.js";
-import { fetchPdfPayload } from "./pdf-loader.js";
+  PDFViewer, PDFLinkService, PDFFindController, EventBus, LinkTarget, DownloadManager,
+} from "../../vendor/pdfjs/web/pdf_viewer.mjs";
+import { byId, filenameFor, sourceUrl } from "./dom.js";
+import { loadSettings, setupPosition } from "./settings.js";
+import { loadPdf } from "./pdf-loader.js";
+import { preparePage } from "./pdf-analysis.js";
 import { openOriginalPdfInSeparateTab } from "./original-pdf.js";
-import { loadSettings, saveSettings } from "./settings.js";
-import { initializeControls, setStatus, showLoading } from "./ui.js";
+import { setupThumbnails } from "./thumbnails.js";
+import { setupOutput } from "./output.js";
+import { defaultZoom, setupColors, setupTools, showError, notice } from "./ui.js";
 
-export function createViewerApp() {
-  const state = {
-    autoSuggestion: "dark",
-    objectUrl: null,
-  };
-
-  function revokeObjectUrl() {
-    if (state.objectUrl) {
-      URL.revokeObjectURL(state.objectUrl);
-      state.objectUrl = null;
-    }
+export async function start() {
+  const url = sourceUrl();
+  if (!url) {
+    byId("openOriginal").disabled = true;
+    showError("Open a PDF link to use NoirPDF.");
+    return;
   }
+  const filename = filenameFor(url);
+  document.title = filename + " · NoirPDF";
+  byId("filename").textContent = byId("filename").title = filename;
+  byId("openOriginal").onclick = () => openOriginalPdfInSeparateTab(url.href)
+    .catch(() => notice("Could not open the original PDF."));
 
-  function setToggleStatus(enabled) {
-    const modeLabel = enabled ? "Dark mode on" : "Dark mode off";
-    setStatus(
-      statusNode,
-      `${modeLabel} (auto suggestion: ${state.autoSuggestion})`
-    );
-  }
-
-  async function handleOpenOriginalClick(event) {
-    event.preventDefault();
-
-    if (!pdfUrl) {
+  const settings = await loadSettings();
+  setupColors(settings);
+  const pdf = await loadPdf(url);
+  const eventBus = new EventBus();
+  const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
+  const findController = new PDFFindController({ eventBus, linkService });
+  const container = byId("container");
+  const viewer = new PDFViewer({
+    container, viewer: byId("viewer"), eventBus, linkService, findController,
+    annotationEditorMode: AnnotationEditorType.NONE,
+    annotationEditorHighlightColors: "yellow=#FFE066,green=#92E6A7,blue=#8BD3FF",
+    downloadManager: new DownloadManager(),
+    imageResourcesPath: chrome.runtime.getURL("vendor/pdfjs/web/images/"),
+  });
+  linkService.setViewer(viewer);
+  linkService.setDocument(pdf);
+  const position = await setupPosition(pdf, viewer, eventBus, settings, url);
+  const showSidebar = setupThumbnails(pdf, viewer, eventBus, settings);
+  setupTools(viewer, eventBus, showSidebar, !position.scale);
+  setupOutput(pdf, viewer, pdf.contentDispositionFilename || filename);
+  eventBus.on("pagesinit", () => {
+    viewer.currentScaleValue = position.scale || defaultZoom(container);
+    if (position.page !== 1) viewer.currentPageNumber = position.page;
+    const destination = new URLSearchParams(url.hash.slice(1)).get("nameddest");
+    if (destination) linkService.goToDestination(destination);
+  });
+  eventBus.on("pagerendered", ({ source, error, isDetailView, cssTransform }) => {
+    if (isDetailView || cssTransform) return;
+    if (error || !source.canvas) {
+      if (!byId("loading").hidden) showError("Unable to render this PDF. Try Open original.");
+      else notice("Unable to render page " + source.id);
       return;
     }
-
-    try {
-      await openOriginalPdfInSeparateTab(pdfUrl);
-      setStatus(statusNode, "Opened original PDF in a separate tab.");
-    } catch (error) {
-      window.open(pdfUrl, "_blank", "noopener,noreferrer");
-      setStatus(statusNode, `Opened original URL directly (${error.message}).`);
+    preparePage(source.div, source.canvas, settings.mode);
+    if (!byId("loading").hidden) {
+      byId("loading").hidden = true;
+      if (document.activeElement === document.body) viewer.focus();
     }
-  }
-
-  function updateSuggestionFromCurrentToggle() {
-    state.autoSuggestion = toggleNode.checked ? "dark" : "light";
-  }
-
-  async function start() {
-    if (!pdfUrl) {
-      showLoading(loadingNode, false);
-      setStatus(
-        statusNode,
-        "Missing PDF URL. Open a PDF tab to use this extension."
-      );
-      toggleNode.disabled = true;
-      strengthNode.disabled = true;
-      return;
-    }
-
-    originalNode.href = pdfUrl;
-    originalNode.addEventListener("click", handleOpenOriginalClick);
-    showLoading(loadingNode, true);
-
-    const settings = await loadSettings();
-
-    initializeControls({
-      frameNode,
-      settings,
-      strengthNode,
-      toggleNode,
-      onStrengthChange: async (value) => {
-        await saveSettings({ strength: value });
-      },
-      onToggleChange: (enabled) => {
-        setToggleStatus(enabled);
-      },
-    });
-
-    try {
-      setStatus(statusNode, "Downloading PDF...");
-      const payload = await fetchPdfPayload(pdfUrl);
-      state.objectUrl = payload.objectUrl;
-
-      try {
-        setStatus(statusNode, "Checking document theme...");
-        const analysis = analyzePdfTheme(payload.bytes);
-
-        if (analysis.containsImage) {
-          state.autoSuggestion = "preserve-colors";
-          setStatus(statusNode, "Images detected. Suggesting original colors.");
-        } else if (analysis.preserveOriginalColors) {
-          state.autoSuggestion = "preserve-colors";
-          setStatus(
-            statusNode,
-            "Charts/colors detected. Suggesting original colors."
-          );
-        } else if (analysis.shouldUseDarkMode) {
-          state.autoSuggestion = "dark";
-          setStatus(statusNode, "Light PDF detected. Dark mode suggested.");
-        } else if (analysis.looksLightBackground) {
-          state.autoSuggestion = "light";
-          setStatus(
-            statusNode,
-            "Light PDF detected, but source colors suggested."
-          );
-        } else {
-          state.autoSuggestion = "light";
-          setStatus(statusNode, "NoirPDF detected. Original colors suggested.");
-        }
-      } catch (error) {
-        updateSuggestionFromCurrentToggle();
-        setStatus(
-          statusNode,
-          `Could not inspect colors (${error.message}). Using current mode.`
-        );
-      }
-
-      setStatus(statusNode, "Rendering PDF...");
-      frameNode.src = state.objectUrl;
-      frameNode.addEventListener(
-        "load",
-        () => {
-          showLoading(loadingNode, false);
-          setStatus(
-            statusNode,
-            toggleNode.checked
-              ? "Dark mode is active."
-              : "Original colors are active."
-          );
-        },
-        { once: true }
-      );
-    } catch (error) {
-      revokeObjectUrl();
-      updateSuggestionFromCurrentToggle();
-      frameNode.src = pdfUrl;
-      showLoading(loadingNode, false);
-      setStatus(statusNode, `Fell back to direct URL: ${error.message}`);
-    }
-  }
-
-  function dispose() {
-    revokeObjectUrl();
-  }
-
-  return {
-    dispose,
-    start,
-  };
+  });
+  viewer.setDocument(pdf);
+  await viewer.pagesPromise;
 }

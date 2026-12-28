@@ -1,10 +1,18 @@
-export const statusNode = document.getElementById("status");
-export const loadingNode = document.getElementById("loading");
-export const frameNode = document.getElementById("pdfFrame");
-export const toggleNode = document.getElementById("darkToggle");
-export const strengthNode = document.getElementById("strength");
-export const originalNode = document.getElementById("openOriginal");
+export const byId = id => document.getElementById(id);
+export const narrow = matchMedia("(max-width: 760px)");
 
-const params = new URLSearchParams(window.location.search);
+export function sourceUrl() {
+  try {
+    const url = new URL(new URLSearchParams(location.search).get("file"));
+    return ["http:", "https:", "file:"].includes(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
 
-export const pdfUrl = params.get("file");
+export function filenameFor(url) {
+  let name = url.pathname.split("/").pop() || "Document";
+  try { name = decodeURIComponent(name); } catch { /* Keep malformed escapes. */ }
+  name = name.replace(/[\\/:*?"<>|]/g, "_");
+  return /\.pdf$/i.test(name) ? name : name + ".pdf";
+}

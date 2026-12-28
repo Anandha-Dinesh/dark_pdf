@@ -1,15 +1,10 @@
-import { loadingNode, statusNode } from "./dom.js";
-import { createViewerApp } from "./app.js";
-import { setStatus, showLoading } from "./ui.js";
+import { start } from "./app.js";
+import { showError } from "./ui.js";
 
-const app = createViewerApp();
-
-window.addEventListener("beforeunload", () => {
-  app.dispose();
-});
-
-app.start().catch((error) => {
-  app.dispose();
-  showLoading(loadingNode, false);
-  setStatus(statusNode, `Unexpected error: ${error.message}`);
+start().catch(error => {
+  console.error("NoirPDF could not load this document.", error);
+  const local = new URLSearchParams(location.search).get("file")?.startsWith("file:");
+  showError(local
+    ? "Could not open the local PDF. Check “Allow access to file URLs” in the extension settings."
+    : "Unable to open this PDF. Check your connection or sign in, then try again.");
 });

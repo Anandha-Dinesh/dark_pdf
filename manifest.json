@@ -1,9 +1,12 @@
 {
   "manifest_version": 3,
   "name": "NoirPDF",
-  "version": "0.1.0",
-  "description": "NoirPDF helps you to view the pdfs with light theme to dark theme.",
-  "permissions": ["tabs", "storage", "webRequest", "webNavigation"],
+  "version": "0.2.0",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "description": "NoirPDF helps you to view the pdfs with light theme in dark theme.",
+  "permissions": ["storage", "webRequest", "webNavigation"],
   "host_permissions": ["*://*/*.pdf", "file://*/*.pdf"],
   "background": {
     "service_worker": "src/background/index.js",

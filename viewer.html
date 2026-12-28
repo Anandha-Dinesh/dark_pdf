@@ -1,47 +1,99 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NoirPDF Viewer</title>
-
-    <link rel="icon" type="image/png" href="./assets/logo.png" />
-    <link rel="stylesheet" href="viewer.css" />
-  </head>
-  <body>
-    <header class="toolbar">
-      <div class="toolbar-left">
-        <img src="./assets/logo.png" alt="NoirPDF" />
-        <strong> NoirPDF</strong>
-        <span id="status" class="status">Loading PDF...</span>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>NoirPDF</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="viewer.css">
+  <link rel="stylesheet" href="vendor/pdfjs/web/pdf_viewer.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <button id="sidebar" aria-expanded="false" aria-controls="thumbnails" aria-label="Page thumbnails" title="Page thumbnails">
+        <svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/></svg>
+      </button>
+      <img src="assets/logo.png" width="30" height="30" alt="NoirPDF">
+      <span id="filename">NoirPDF</span>
+    </div>
+    <div id="navigation">
+      <label><input id="page" type="number" min="1" value="1" aria-label="Page number"> / <span id="total">–</span></label>
+      <div class="group">
+        <button id="minus" aria-label="Zoom out" title="Zoom out">−</button>
+        <select id="scale" aria-label="Zoom">
+          <option value="custom" hidden></option>
+          <option value="page-width">Fit width</option>
+          <option value="page-fit">Fit page</option>
+          <option value="0.5">50%</option><option value="0.75">75%</option>
+          <option value="1" selected>100%</option><option value="1.25">125%</option>
+          <option value="1.5">150%</option><option value="2">200%</option>
+        </select>
+        <button id="plus" aria-label="Zoom in" title="Zoom in">+</button>
       </div>
-      <div class="toolbar-right">
-        <label class="control">
-          <span>Dark Mode</span>
-          <input type="checkbox" id="darkToggle" checked />
-        </label>
-        <label class="control">
-          <span>Intensity</span>
-          <input
-            type="range"
-            id="strength"
-            min="0.65"
-            max="1"
-            step="0.01"
-            value="0.9"
-          />
-        </label>
-        <a id="openOriginal" href="#" target="_blank" rel="noreferrer noopener"
-          >Open original</a
-        >
+    </div>
+    <div id="reading">
+      <select id="mode" aria-label="Page colors" title="Page colors">
+        <option value="auto">Auto</option><option value="dark">Dark</option>
+        <option value="dim">Dim original</option><option value="original">Original</option>
+      </select>
+      <label id="intensity">Intensity <input type="range" id="strength" min="0.65" max="1" step="0.01" value="0.9"><output for="strength">90%</output></label>
+    </div>
+    <div class="tools">
+      <button id="find" aria-label="Find text" title="Find text (Ctrl+F)"><svg viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.8"/><path d="m12.5 12.5 5 5"/></svg></button>
+      <button id="download" aria-label="Download PDF" title="Download PDF"><svg viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></button>
+      <button id="openOriginal" title="Open original PDF in a new tab">Open original ↗</button>
+      <button id="more" popovertarget="options" aria-label="More options" title="More options">•••</button>
+    </div>
+  </header>
+  <div id="options" popover>
+    <button id="focus">Focus mode</button>
+    <button id="annotate">Annotate PDF</button>
+    <button id="rotate">Rotate clockwise</button>
+    <button id="print">Print PDF</button>
+    <label>Surroundings
+      <select id="backdrop"><option value="night">Midnight</option><option value="coal">Charcoal</option><option value="black">Black</option></select>
+    </label>
+    <label><input id="resume" type="checkbox">Remember page and zoom</label>
+    <button id="clear">Clear saved positions</button>
+  </div>
+  <div id="editing" hidden>
+    <label>Annotate
+      <select id="editor">
+        <option value="FREETEXT">Add text</option>
+        <option value="INK">Draw</option>
+        <option value="HIGHLIGHT">Highlight</option>
+      </select>
+    </label>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <button id="done">Done</button>
+  </div>
+  <div id="search" hidden>
+    <input id="query" type="search" placeholder="Find in document" aria-label="Find in document">
+    <span id="matches" role="status"></span>
+    <button id="prev" aria-label="Previous match">↑</button>
+    <button id="next" aria-label="Next match">↓</button>
+    <button id="close" aria-label="Close search">×</button>
+  </div>
+  <main>
+    <nav id="thumbnails" aria-label="Page thumbnails" hidden></nav>
+    <section id="stage">
+      <div id="container" tabindex="0" aria-label="PDF document"><div class="pdfViewer" id="viewer"></div></div>
+      <div id="loading">
+        <p id="status" role="status">Opening PDF…</p>
+        <form id="unlock" hidden>
+          <input id="password" type="password" aria-label="PDF password" placeholder="Password" required>
+          <button>Unlock</button>
+        </form>
+        <button id="retry" hidden>Try again</button>
       </div>
-    </header>
-
-    <main class="stage">
-      <iframe id="pdfFrame" title="PDF document"></iframe>
-      <div id="loading" class="loading">Preparing document...</div>
-    </main>
-
-    <script src="./src/viewer/index.js" type="module"></script>
-  </body>
+    </section>
+    <button id="exit" hidden>Exit focus</button>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <div id="printPages"></div>
+  <script type="module" src="src/viewer/index.js"></script>
+</body>
 </html>

@@ -83,6 +83,7 @@ export function redirectToViewer(tabId, pdfUrl) {
 
   chrome.tabs.update(tabId, { url: buildViewerUrl(pdfUrl) }, () => {
     if (chrome.runtime.lastError) {
+      recentRedirects.delete(tabId + ":" + pdfUrl);
       console.warn(
         "NoirPDF redirect skipped:",
         chrome.runtime.lastError.message
